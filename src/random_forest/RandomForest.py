@@ -1,20 +1,24 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 from decision_tree.DecisionTree import DecisionTree
 import random
 
 """
 This is an implementation of a Random Forest classifier.
+
+I added multithreading because this was running really slow without it. 
 """
 class RandomForest:
     """
     Constructor for RandomForest
     """
-    def __init__(self, n_estimators = 100, max_features = None, max_depth = None, sample_size = 1):
+    def __init__(self, n_estimators = 100, max_features = "sqrt", max_depth = None, sample_size = 1):
         self.n_estimators = n_estimators
         self.max_features = max_features
         self.max_depth = max_depth
         self.sample_size = sample_size #For simplcity, I am having faith that this will be a float <=1
-        self.estimators = []
+        self.estimators = [DecisionTree(max_features=self.max_features, max_depth=self.max_depth)] * self.n_estimators
         self.__labels = None
 
     """
@@ -26,14 +30,17 @@ class RandomForest:
     """
     def fit(self, x, y):
         self.__labels = np.unique(y)
-        self.estimators = []
-        for i in range(self.n_estimators):
-            self.estimators.append(DecisionTree(max_features=self.max_features, max_depth=self.max_depth))
-            sample_idx = [x for x in range(x.shape[0])]
-            samples = int(len(sample_idx) * self.sample_size) if int(len(sample_idx) * self.sample_size)  > 0 else 1
-            sample_idx = random.choices(sample_idx, k=samples) #After some research, it the standard for this stage is to sample with replacement, allowing duplicate data
-            self.estimators[-1].fit(x[sample_idx], y[sample_idx])
+        tree_idx = [x for x in range(self.n_estimators)]
 
+        with ThreadPoolExecutor(max_workers= self.n_estimators // 2 + 1) as executor:
+            # Submit two tasks to run in parallel
+            executor.map(self.__fit_n, [x]*self.n_estimators, [y]*self.n_estimators, tree_idx)
+        # for i in range(self.n_estimators):
+        #     self.estimators.append(DecisionTree(max_features=self.max_features, max_depth=self.max_depth))
+        #     sample_idx = [x for x in range(x.shape[0])]
+        #     samples = int(len(sample_idx) * self.sample_size) if int(len(sample_idx) * self.sample_size)  > 0 else 1
+        #     sample_idx = random.choices(sample_idx, k=samples) #After some research, it the standard for this stage is to sample with replacement, allowing duplicate data
+        #     self.estimators[-1].fit(x[sample_idx], y[sample_idx])
 
     """
     Given input data x, predict the labels for the input data.
@@ -70,5 +77,19 @@ class RandomForest:
     def score(self, x, y):
         yPredict = self.predict(x)
         return np.mean(yPredict == y)
+
+    """
+    Worker thread method which fits the nth decision tree of the forest
+    """
+    def __fit_n(self, x, y, n):
+        if n >= self.n_estimators:
+            return
+        self.estimators[n] = (DecisionTree(max_features=self.max_features, max_depth=self.max_depth))
+        sample_idx = [x for x in range(x.shape[0])]
+        samples = int(len(sample_idx) * self.sample_size) if int(len(sample_idx) * self.sample_size) > 0 else 1
+        sample_idx = random.choices(sample_idx,
+                                    k=samples)  # After some research, it the standard for this stage is to sample with replacement, allowing duplicate data
+        self.estimators[n].fit(x[sample_idx], y[sample_idx])
+
 
 
